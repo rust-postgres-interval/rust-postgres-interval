@@ -46,6 +46,3 @@ every feature combination.
 cargo test        # library unit tests
 ./e2e/run.sh      # end-to-end tests, needs Docker or Podman with compose
 ```
-
-Bugs the end-to-end tests have found but that are not fixed yet are listed in
-[`e2e/src/known_issues.rs`](e2e/src/known_issues.rs).

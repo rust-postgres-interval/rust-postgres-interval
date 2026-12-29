@@ -8,6 +8,10 @@ use pg_interval::Interval;
 
 use crate::harness::{DbResult, Report, make_interval, parts, parts_query, row_parts};
 
+/// Compares interval arithmetic and duration conversions with Postgres.
+///
+/// Keeping these checks in one suite verifies both core arithmetic and the
+/// optional `chrono` conversion behavior under the same server semantics.
 pub fn run(client: &mut Client, report: &mut Report) -> DbResult<()> {
     arithmetic(client, report)?;
     std_duration(client, report)?;
@@ -16,6 +20,10 @@ pub fn run(client: &mut Client, report: &mut Report) -> DbResult<()> {
     Ok(())
 }
 
+/// Compares checked and operator-based interval arithmetic with Postgres.
+///
+/// The E2E comparison catches normalization and overflow differences that
+/// unit tests cannot detect without reproducing Postgres's interval rules.
 fn arithmetic(client: &mut Client, report: &mut Report) -> DbResult<()> {
     let a = Interval::new(14, 3, 14_706_789_000);
     let b = Interval::new(-2, 10, -3_600_000_001);
@@ -91,10 +99,18 @@ fn arithmetic(client: &mut Client, report: &mut Report) -> DbResult<()> {
 
 /// Postgres keeps seconds as they are, `justify_hours` moves whole days out of
 /// them the way the `Duration` conversions do.
+///
+/// The shared query gives both duration implementations the same server-side
+/// normalization when producing expected values.
 fn expected_duration_query() -> String {
     parts_query("justify_hours($1::int8 * interval '1 microsecond')")
 }
 
+/// Tests conversion from `std::time::Duration`, including precision loss and
+/// overflow.
+///
+/// These cases ensure the public conversion follows the same microsecond
+/// representation that Postgres uses.
 fn std_duration(client: &mut Client, report: &mut Report) -> DbResult<()> {
     for (name, duration) in [
         ("zero", StdDuration::ZERO),
@@ -120,6 +136,11 @@ fn std_duration(client: &mut Client, report: &mut Report) -> DbResult<()> {
 }
 
 #[cfg(feature = "chrono")]
+/// Tests conversion from `chrono::Duration`, including negative values and
+/// overflow.
+///
+/// This is conditional because the conversion is only compiled when the
+/// `chrono` feature is enabled.
 fn chrono_duration(client: &mut Client, report: &mut Report) -> DbResult<()> {
     use chrono::Duration;
 

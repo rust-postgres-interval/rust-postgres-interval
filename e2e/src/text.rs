@@ -41,6 +41,10 @@ const STYLES: &[(&str, Formatter, Parser)] = &[
     ("iso_8601", Interval::to_iso_8601, Interval::from_iso),
 ];
 
+/// Compares all supported text formatters and parsers with Postgres.
+///
+/// Each style is checked in both directions and round-tripped locally so the
+/// framework can distinguish formatting, parsing, and compatibility failures.
 pub fn run(client: &mut Client, report: &mut Report) -> DbResult<()> {
     for &(style, format, parse) in STYLES {
         for &(sample, value) in SAMPLES {
