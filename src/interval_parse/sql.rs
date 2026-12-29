@@ -15,7 +15,7 @@ impl Interval {
             1 => {
                 let token = tokens[0];
                 if token.contains(':') {
-                    parse_time_part(token, &mut interval_norm, true)?;
+                    parse_time_part(token, &mut interval_norm, None)?;
                 } else if token.contains('-') {
                     parse_year_month_part(token, &mut interval_norm)?;
                 } else {
@@ -26,13 +26,14 @@ impl Interval {
             }
             2 => {
                 parse_day_part(tokens[0], &mut interval_norm)?;
-                parse_time_part(tokens[1], &mut interval_norm, true)?;
+                let day_sign = if tokens[0].starts_with('-') { -1 } else { 1 };
+                parse_time_part(tokens[1], &mut interval_norm, Some(day_sign))?;
             }
             3 => {
                 // Mixed format: year-month + day + time
                 parse_year_month_part(tokens[0], &mut interval_norm)?;
                 parse_day_part(tokens[1], &mut interval_norm)?;
-                parse_time_part(tokens[2], &mut interval_norm, false)?;
+                parse_time_part(tokens[2], &mut interval_norm, None)?;
             }
             _ => {
                 return Err(ParseError::from_invalid_interval(
@@ -90,16 +91,14 @@ fn parse_day_part(token: &str, interval: &mut IntervalNorm) -> Result<(), ParseE
 fn parse_time_part(
     token: &str,
     interval: &mut IntervalNorm,
-    is_only_time: bool,
+    inherited_sign: Option<i64>,
 ) -> Result<(), ParseError> {
-    let (time_token, sign) = if is_only_time {
-        let is_negative = token.starts_with('-');
-        let token_str = if is_negative { &token[1..] } else { token };
-        (token_str, if is_negative { -1 } else { 1 })
+    let (time_token, sign) = if let Some(stripped) = token.strip_prefix('-') {
+        (stripped, -1)
+    } else if let Some(stripped) = token.strip_prefix('+') {
+        (stripped, 1)
     } else {
-        let is_negative = token.starts_with('-');
-        let token_str = token.trim_start_matches('+').trim_start_matches('-');
-        (token_str, if is_negative { -1 } else { 1 })
+        (token, inherited_sign.unwrap_or(1))
     };
 
     let time_parts: Vec<&str> = time_token.split(':').collect();
@@ -292,6 +291,18 @@ mod tests {
     fn test_from_sql_20() {
         let interval = Interval::from_sql("invalid");
         assert!(interval.is_err());
+    }
+
+    #[test]
+    fn test_from_sql_negative_day_inherits_sign_for_time() {
+        let interval = Interval::from_sql("-1 1:00:00").unwrap();
+        assert_eq!(interval, Interval::new(0, -1, -3600000000));
+    }
+
+    #[test]
+    fn test_from_sql_explicit_time_sign_overrides_day_sign() {
+        let interval = Interval::from_sql("-1 +1:00:00").unwrap();
+        assert_eq!(interval, Interval::new(0, -1, 3600000000));
     }
 
     #[test]
