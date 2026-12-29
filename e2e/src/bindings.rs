@@ -12,6 +12,10 @@ const EXTREMES: &[(&str, Parts)] = &[
     ("min", (i32::MIN, i32::MIN, i64::MIN + 1)),
 ];
 
+/// Tests the `ToSql` and `FromSql` implementations against a real server.
+///
+/// This suite is needed because binary protocol behavior, null handling,
+/// arrays, and unsupported types cannot be verified by text formatting tests.
 pub fn run(client: &mut Client, report: &mut Report) -> DbResult<()> {
     client
         .batch_execute("CREATE TEMPORARY TABLE intervals (id int4 PRIMARY KEY, value interval)")?;

@@ -10,12 +10,19 @@ pub type Parts = (i32, i32, i64);
 
 pub type DbResult<T> = Result<T, pg::Error>;
 
+/// Converts the library interval into Postgres's three stored fields.
+///
+/// A shared conversion prevents individual suites from comparing different
+/// representations of the same interval.
 pub fn parts(interval: Interval) -> Parts {
     (interval.months, interval.days, interval.microseconds)
 }
 
 /// Splits the interval produced by the SQL expression `expr` into its fields.
 /// This works without the `postgres` feature of `pg_interval`.
+///
+/// The text and arithmetic suites use it to obtain comparable values directly
+/// from Postgres even when binary protocol bindings are disabled.
 pub fn parts_query(expr: &str) -> String {
     format!(
         "SELECT (extract(year FROM i) * 12 + extract(month FROM i))::int4, \
@@ -29,6 +36,9 @@ pub fn parts_query(expr: &str) -> String {
 
 /// SQL building an interval from the `int4`, `int4` and `int8` parameters
 /// starting at `$first`.
+///
+/// Centralizing this expression keeps the parameter ordering identical across
+/// all arithmetic and formatting checks.
 pub fn make_interval(first: usize) -> String {
     format!(
         "(make_interval(months => ${first}, days => ${}) \
@@ -38,11 +48,18 @@ pub fn make_interval(first: usize) -> String {
     )
 }
 
+/// Extracts Postgres's interval fields from a query result row.
+///
+/// All suites use the same column ordering, so database decoding stays
+/// consistent and does not have to be repeated at each call site.
 pub fn row_parts(row: &pg::Row) -> Parts {
     (row.get(0), row.get(1), row.get(2))
 }
 
 /// Asks Postgres to parse `text` as an interval using the given `IntervalStyle`.
+///
+/// Returning fields rather than display text lets the framework test parsing
+/// semantics independently from formatting differences.
 pub fn server_parse(client: &mut Client, style: &str, text: &str) -> DbResult<Parts> {
     client.batch_execute(&format!("SET IntervalStyle = '{style}'"))?;
     let row = client.query_one(&parts_query("$1::text::interval"), &[&text])?;
@@ -51,6 +68,9 @@ pub fn server_parse(client: &mut Client, style: &str, text: &str) -> DbResult<Pa
 
 /// Asks Postgres to print an interval using the given `IntervalStyle`, bound
 /// as `text` and as `varchar`.
+///
+/// Comparing both casts verifies the exact textual output exposed by Postgres
+/// to callers of either textual type.
 pub fn server_format(client: &mut Client, style: &str, value: Parts) -> DbResult<(String, String)> {
     client.batch_execute(&format!("SET IntervalStyle = '{style}'"))?;
     let query = format!(
@@ -69,6 +89,10 @@ pub struct Report {
 }
 
 impl Report {
+    /// Records a check as passed, known, or unexpectedly failed.
+    ///
+    /// This keeps known compatibility gaps visible without allowing them to
+    /// hide regressions or newly fixed issues in CI.
     pub fn check<T, E>(&mut self, name: &str, expected: T, actual: Result<T, E>)
     where
         T: PartialEq + Debug,
@@ -97,6 +121,9 @@ impl Report {
     }
 
     /// Prints the summary and returns `true` when nothing unexpected happened.
+    ///
+    /// Suites can finish collecting results before the process decides whether
+    /// the complete E2E run should fail.
     pub fn finish(self) -> bool {
         for failure in &self.failures {
             println!("  FAIL {failure}");

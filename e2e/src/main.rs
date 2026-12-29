@@ -16,6 +16,10 @@ use std::time::{Duration, Instant};
 
 use pg::{Client, NoTls};
 
+/// Lists the Cargo features compiled into the E2E binary.
+///
+/// The shell runner uses this value to ensure each feature combination is
+/// tested by the binary that was actually built.
 fn compiled_features() -> String {
     let features: Vec<&str> = [
         cfg!(feature = "postgres").then_some("postgres"),
@@ -33,6 +37,8 @@ fn compiled_features() -> String {
 
 /// Waits for the server, since not every compose implementation honors
 /// `depends_on` health conditions.
+///
+/// Retrying here keeps database startup concerns out of each individual suite.
 fn connect(url: &str) -> Result<Client, pg::Error> {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -43,6 +49,11 @@ fn connect(url: &str) -> Result<Client, pg::Error> {
     }
 }
 
+/// Validates the requested feature set, connects to Postgres, and runs all
+/// enabled E2E suites.
+///
+/// Keeping orchestration in one function gives every suite the same database
+/// connection and shared failure report.
 fn run() -> Result<bool, Box<dyn Error>> {
     let features = compiled_features();
     if let Some(expected) = std::env::args().nth(1)
@@ -64,6 +75,10 @@ fn run() -> Result<bool, Box<dyn Error>> {
     Ok(report.finish())
 }
 
+/// Maps the aggregate E2E result to the process exit status used by CI.
+///
+/// The shell wrapper can therefore treat any unexpected check or setup error
+/// as a failed test run.
 fn main() -> ExitCode {
     match run() {
         Ok(true) => ExitCode::SUCCESS,
