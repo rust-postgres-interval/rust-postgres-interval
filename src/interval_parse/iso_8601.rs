@@ -103,7 +103,7 @@ impl Interval {
 
 fn consume_number<'a>(val: &'a char, number: &'a mut String, delim: &[char]) -> ParserCode {
     let is_first_char = number.is_empty() && *val == '-';
-    let is_period_char = !number.is_empty() && *val == '.';
+    let is_period_char = *val == '.' && !number.contains('.');
     if val.is_ascii_digit() || is_first_char || is_period_char {
         number.push(*val);
         ParserCode::Good
@@ -298,5 +298,22 @@ mod tests {
         let interval = Interval::from_iso("PT5S5S").unwrap();
         let interval_exp = Interval::new(0, 0, 10000000);
         assert_eq!(interval, interval_exp);
+    }
+
+    #[test]
+    fn test_from_iso_leading_decimal_seconds() {
+        assert_eq!(
+            Interval::from_iso("PT.500000S").unwrap(),
+            Interval::new(0, 0, 500000)
+        );
+        assert_eq!(
+            Interval::from_iso("PT.000001S").unwrap(),
+            Interval::new(0, 0, 1)
+        );
+    }
+
+    #[test]
+    fn test_from_iso_decimal_requires_digits() {
+        assert!(Interval::from_iso("PT.S").is_err());
     }
 }

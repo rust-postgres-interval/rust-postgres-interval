@@ -18,16 +18,22 @@ impl IntervalNorm {
                 time_interval.push_str(&format!("{}M", self.minutes));
             }
             if self.seconds != 0 || self.microseconds != 0 {
-                let secs_with_micros = if self.seconds != 0 && self.microseconds != 0 {
-                    format!(
-                        "{}.{:06}",
-                        self.seconds,
-                        super::safe_abs_u64(self.microseconds)
-                    )
-                } else if self.microseconds != 0 {
-                    format!(".{:06}", super::safe_abs_u64(self.microseconds))
+                let sign = if self.seconds < 0 || self.microseconds < 0 {
+                    "-"
                 } else {
-                    format!("{}", self.seconds)
+                    ""
+                };
+                let seconds = super::safe_abs_u64(self.seconds);
+                let secs_with_micros = if self.microseconds != 0 {
+                    let fraction = format!("{:06}", super::safe_abs_u64(self.microseconds));
+                    format!(
+                        "{}{}.{fraction}",
+                        sign,
+                        seconds,
+                        fraction = fraction.trim_end_matches('0')
+                    )
+                } else {
+                    format!("{sign}{seconds}")
                 };
                 time_interval.push_str(&format!("{}S", secs_with_micros));
             }

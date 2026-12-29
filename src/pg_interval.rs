@@ -209,7 +209,7 @@ mod tests {
     fn test_8601_20() {
         let interval = Interval::new(13, 1, 4215001000);
         let output = interval.to_iso_8601();
-        assert_eq!(String::from("P1Y1M1DT1H10M15.001000S"), output);
+        assert_eq!(String::from("P1Y1M1DT1H10M15.001S"), output);
     }
 
     #[test]
@@ -223,7 +223,21 @@ mod tests {
     fn test_8601_22() {
         let interval = Interval::new(0, 0, 500000);
         let output = interval.to_iso_8601();
-        assert_eq!(String::from("PT.500000S"), output);
+        assert_eq!(String::from("PT0.5S"), output);
+    }
+
+    #[test]
+    fn test_8601_negative_subsecond() {
+        let interval = Interval::new(0, 0, -500000);
+        let output = interval.to_iso_8601();
+        assert_eq!(String::from("PT-0.5S"), output);
+    }
+
+    #[test]
+    fn test_8601_one_microsecond() {
+        let interval = Interval::new(0, 0, 1);
+        let output = interval.to_iso_8601();
+        assert_eq!(String::from("PT0.000001S"), output);
     }
 
     #[test]
@@ -360,6 +374,32 @@ mod tests {
     }
 
     #[test]
+    fn test_postgres_trimmed_fraction() {
+        let interval = Interval::new(0, 0, 500000);
+        let output = interval.to_postgres();
+        assert_eq!(String::from("00:00:00.5"), output);
+    }
+
+    #[test]
+    fn test_postgres_trimmed_fraction_with_full_precision() {
+        let interval = Interval::new(0, 0, 4215001000);
+        let output = interval.to_postgres();
+        assert_eq!(String::from("01:10:15.001"), output);
+    }
+
+    #[test]
+    fn test_postgres_plus_after_negative_fields() {
+        assert_eq!(
+            Interval::new(0, -1, 7200000000).to_postgres(),
+            "-1 days +02:00:00"
+        );
+        assert_eq!(
+            Interval::new(-14, 3, -14706789000).to_postgres(),
+            "-1 years -2 mons +3 days -04:05:06.789"
+        );
+    }
+
+    #[test]
     fn test_sql_1() {
         let interval = Interval::new(12, 0, 0);
         let output = interval.to_sql();
@@ -465,6 +505,13 @@ mod tests {
     }
 
     #[test]
+    fn test_sql_negative_month() {
+        let interval = Interval::new(-1, 0, 0);
+        let output = interval.to_sql();
+        assert_eq!(String::from("-0-1"), output);
+    }
+
+    #[test]
     fn test_sql_12() {
         let interval = Interval::new(-13, -1, 0);
         let output = interval.to_sql();
@@ -511,6 +558,20 @@ mod tests {
         let interval = Interval::new(0, 0, -4215000000);
         let output = interval.to_sql();
         assert_eq!(String::from("-1:10:15"), output);
+    }
+
+    #[test]
+    fn test_sql_trimmed_fraction() {
+        let interval = Interval::new(0, 0, 500000);
+        let output = interval.to_sql();
+        assert_eq!(String::from("0:00:00.5"), output);
+    }
+
+    #[test]
+    fn test_sql_trimmed_fraction_with_year_month_and_day_time() {
+        let interval = Interval::new(14, 3, 14706789000);
+        let output = interval.to_sql();
+        assert_eq!(String::from("+1-2 +3 +4:05:06.789"), output);
     }
 
     #[test]
@@ -636,5 +697,21 @@ mod tests {
         let interval = Interval::new(0, 0, 5678901);
         let output = interval.to_postgres_verbose();
         assert_eq!(String::from("@ 5.678901 secs"), output);
+    }
+
+    #[test]
+    fn test_postgres_verbose_mixed_signs() {
+        assert_eq!(
+            Interval::new(1, -1, 0).to_postgres_verbose(),
+            "@ 1 mon -1 days"
+        );
+        assert_eq!(
+            Interval::new(0, -1, 7200000000).to_postgres_verbose(),
+            "@ 1 day -2 hours ago"
+        );
+        assert_eq!(
+            Interval::new(-14, 3, -14706789000).to_postgres_verbose(),
+            "@ 1 year 2 mons -3 days 4 hours 5 mins 6.789 secs ago"
+        );
     }
 }

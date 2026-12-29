@@ -151,8 +151,12 @@ impl Interval {
 fn is_token_alphanumeric(val: &str) -> Result<bool, ParseError> {
     let mut has_numeric = false;
     let mut has_alpha = false;
-    for character in val.chars() {
-        if character.is_numeric() || character == '-' || character == '.' {
+    for (index, character) in val.chars().enumerate() {
+        if character.is_numeric()
+            || character == '-'
+            || character == '.'
+            || (index == 0 && character == '+')
+        {
             has_numeric = true;
         } else if character.is_alphabetic() {
             has_alpha = true;
@@ -171,8 +175,13 @@ fn split_token(val: &str) -> Result<(String, String), ParseError> {
     let mut is_numeric_done = false;
     let mut value = String::new();
     let mut delim = String::new();
-    for character in val.chars() {
-        if (character.is_numeric() || character == '-' || character == '.') && !is_numeric_done {
+    for (index, character) in val.chars().enumerate() {
+        if (character.is_numeric()
+            || character == '-'
+            || character == '.'
+            || (index == 0 && character == '+'))
+            && !is_numeric_done
+        {
             value.push(character);
         } else if character.is_alphabetic() {
             is_numeric_done = true;
@@ -199,8 +208,11 @@ fn is_token_time_format(val: &str) -> Result<bool, ParseError> {
 
     for (i, part) in parts.iter().enumerate() {
         let is_first = i == 0;
-        for character in part.chars() {
-            if character.is_numeric() || (is_first && character == '-') {
+        for (index, character) in part.chars().enumerate() {
+            if character.is_numeric()
+                || (is_first && character == '-')
+                || (is_first && index == 0 && character == '+')
+            {
                 // OK
             } else if character == '.' && i == 2 {
                 // Fractional seconds only in the last part
@@ -220,7 +232,11 @@ fn is_token_time_format(val: &str) -> Result<bool, ParseError> {
 /// Returns (hours, minutes, seconds, microseconds)
 fn parse_time_format(val: &str) -> Result<(i64, i64, i64, i64), ParseError> {
     let is_negative = val.starts_with('-');
-    let time_str = if is_negative { &val[1..] } else { val };
+    let time_str = if is_negative || val.starts_with('+') {
+        &val[1..]
+    } else {
+        val
+    };
 
     let parts: Vec<&str> = time_str.split(':').collect();
     if parts.len() != 3 {
@@ -501,6 +517,24 @@ mod tests {
         let interval = Interval::from_postgres("-1 hours -10minutes -15 seconds").unwrap();
         let interval_exp = Interval::new(0, 0, -4215000000);
         assert_eq!(interval, interval_exp);
+    }
+
+    #[test]
+    fn test_from_postgres_accepts_leading_plus() {
+        assert_eq!(
+            Interval::from_postgres("-1 days +02:00:00").unwrap(),
+            Interval::new(0, -1, 7200000000)
+        );
+        assert_eq!(
+            Interval::from_postgres("-1 years -2 mons +3 days -04:05:06.789").unwrap(),
+            Interval::new(-14, 3, -14706789000)
+        );
+    }
+
+    #[test]
+    fn test_from_postgres_rejects_non_leading_plus() {
+        assert!(Interval::from_postgres("1+ days").is_err());
+        assert!(Interval::from_postgres("01:+02:03").is_err());
     }
 
     #[test]

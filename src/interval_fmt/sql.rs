@@ -18,7 +18,8 @@ impl IntervalNorm {
         );
 
         if microseconds != 0 {
-            format!("{}.{:06}", time_str, super::safe_abs_u64(microseconds))
+            let fraction = format!("{:06}", super::safe_abs_u64(microseconds));
+            format!("{}.{}", time_str, fraction.trim_end_matches('0'))
         } else {
             time_str
         }
@@ -63,7 +64,8 @@ impl IntervalNorm {
             );
 
             let time_str = if self.microseconds != 0 {
-                format!("{}.{:06}", time_str, super::safe_abs_u64(self.microseconds))
+                let fraction = format!("{:06}", super::safe_abs_u64(self.microseconds));
+                format!("{}.{}", time_str, fraction.trim_end_matches('0'))
             } else {
                 time_str
             };
@@ -78,7 +80,17 @@ impl IntervalNorm {
                 time_str
             )
         } else if has_year_month {
-            format!("{}-{}", self.years, super::safe_abs_u32(self.months))
+            let sign = if self.years < 0 || self.months < 0 {
+                "-"
+            } else {
+                ""
+            };
+            format!(
+                "{}{}-{}",
+                sign,
+                super::safe_abs_u32(self.years),
+                super::safe_abs_u32(self.months)
+            )
         } else if self.days != 0 {
             format!(
                 "{} {}",
