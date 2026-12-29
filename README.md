@@ -35,3 +35,17 @@ Both features are on by default.
 - `chrono`: `Interval::from_duration` from chrono's `Duration`. Without it,
   the crate does not depend on chrono; `Interval::from_std_duration` is
   always available.
+
+## Workspace
+
+This is a Cargo workspace with two packages: the library (`pg_interval`, at the
+root) and [`e2e`](e2e), which checks it against a real Postgres server with
+every feature combination.
+
+```sh
+cargo test        # library unit tests
+./e2e/run.sh      # end-to-end tests, needs Docker or Podman with compose
+```
+
+Bugs the end-to-end tests have found but that are not fixed yet are listed in
+[`e2e/src/known_issues.rs`](e2e/src/known_issues.rs).
