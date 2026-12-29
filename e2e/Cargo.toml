@@ -1,0 +1,17 @@
+[package]
+name = "e2e"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+default = ["postgres", "chrono"]
+# Each feature forwards to the `pg_interval` feature of the same name.
+postgres = ["pg_interval/postgres"]
+chrono = ["pg_interval/chrono", "dep:chrono"]
+
+[dependencies]
+pg_interval = { path = "..", default-features = false }
+chrono = { version = "^0.4", default-features = false, optional = true }
+# Renamed so the client does not clash with the `postgres` feature.
+pg = { package = "postgres", version = "^0.19" }
