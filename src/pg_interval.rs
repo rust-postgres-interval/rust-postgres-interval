@@ -381,6 +381,12 @@ mod tests {
     }
 
     #[test]
+    fn test_postgres_padded_time_with_trimmed_fraction() {
+        let interval = Interval::new(0, 0, 123_120_000);
+        assert_eq!("00:02:03.12", interval.to_postgres());
+    }
+
+    #[test]
     fn test_postgres_trimmed_fraction_with_full_precision() {
         let interval = Interval::new(0, 0, 4215001000);
         let output = interval.to_postgres();
@@ -713,5 +719,44 @@ mod tests {
             Interval::new(-14, 3, -14706789000).to_postgres_verbose(),
             "@ 1 year 2 mons -3 days 4 hours 5 mins 6.789 secs ago"
         );
+    }
+    #[test]
+    fn test_format_styles_preserve_mixed_signs_and_fractional_seconds() {
+        let cases = [
+            (
+                Interval::new(13, -1, -1),
+                "1 year 1 mon -1 days -00:00:00.000001",
+                "@ 1 year 1 mon -1 days -0.000001 secs",
+                "P1Y1M-1DT-0.000001S",
+                "+1-1 -1 -0:00:00.000001",
+            ),
+            (
+                Interval::new(-13, 1, 3_600_000_001),
+                "-1 years -1 mons +1 day 01:00:00.000001",
+                "@ 1 year 1 mon -1 days -1 hours -0.000001 secs ago",
+                "P-1Y-1M1DT1H0.000001S",
+                "-1-1 +1 +1:00:00.000001",
+            ),
+            (
+                Interval::new(0, 0, 120_000),
+                "00:00:00.12",
+                "@ 0.12 secs",
+                "PT0.12S",
+                "0:00:00.12",
+            ),
+            (
+                Interval::new(0, 0, -1_000_001),
+                "-00:00:01.000001",
+                "@ 1.000001 sec ago",
+                "PT-1.000001S",
+                "-0:00:01.000001",
+            ),
+        ];
+        for (interval, postgres, verbose, iso, sql) in cases {
+            assert_eq!(interval.to_postgres(), postgres);
+            assert_eq!(interval.to_postgres_verbose(), verbose);
+            assert_eq!(interval.to_iso_8601(), iso);
+            assert_eq!(interval.to_sql(), sql);
+        }
     }
 }
