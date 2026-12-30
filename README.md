@@ -39,10 +39,10 @@ Both features are on by default.
 ## Workspace
 
 This is a Cargo workspace with two packages: the library (`pg_interval`, at the
-root) and [`e2e`](e2e), which checks it against a real Postgres server with
-every feature combination.
+root) and [`e2e`](e2e), which checks it against a real Postgres server with all
+features enabled.
 
 ```sh
 cargo test        # library unit tests
-./e2e/run.sh      # end-to-end tests, needs Docker or Podman with compose
+cargo test --package e2e --all-features -- --test-threads=1 # end-to-end tests, needs Docker
 ```
