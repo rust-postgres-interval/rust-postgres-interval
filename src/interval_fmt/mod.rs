@@ -34,16 +34,6 @@ fn safe_abs_u32(mut num: i32) -> u32 {
     }
 }
 
-/// Pads a i64 value with a width of 2.
-fn pad_i64(val: i64) -> String {
-    let num = if val < 0 {
-        safe_abs_u64(val)
-    } else {
-        val as u64
-    };
-    format!("{:02}", num)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

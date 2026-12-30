@@ -381,6 +381,12 @@ mod tests {
     }
 
     #[test]
+    fn test_postgres_padded_time_with_trimmed_fraction() {
+        let interval = Interval::new(0, 0, 123_120_000);
+        assert_eq!("00:02:03.12", interval.to_postgres());
+    }
+
+    #[test]
     fn test_postgres_trimmed_fraction_with_full_precision() {
         let interval = Interval::new(0, 0, 4215001000);
         let output = interval.to_postgres();

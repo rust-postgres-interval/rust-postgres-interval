@@ -1,4 +1,5 @@
 use crate::interval_norm::IntervalNorm;
+use std::fmt::Write as _;
 
 fn get_year_suffix(value: i32) -> &'static str {
     if value == 1 { "year" } else { "years" }
@@ -79,22 +80,30 @@ impl IntervalNorm {
     }
 
     fn get_postgres_time_interval(&self, previous_negative: Option<bool>) -> String {
-        let mut time_interval = "".to_owned();
+        let mut time_interval = String::new();
         if self.is_time_present() {
             let time_negative = !self.is_time_interval_pos();
             let sign = get_postgres_sign(time_negative, previous_negative);
-            let hours = super::pad_i64(self.hours);
-            time_interval.push_str(
-                &(sign.to_owned()
-                    + &hours
-                    + ":"
-                    + &super::pad_i64(self.minutes)
-                    + ":"
-                    + &super::pad_i64(self.seconds)),
-            );
+            write!(
+                &mut time_interval,
+                "{}{:02}:{:02}:{:02}",
+                sign,
+                super::safe_abs_u64(self.hours),
+                super::safe_abs_u64(self.minutes),
+                super::safe_abs_u64(self.seconds)
+            )
+            .expect("writing to a String cannot fail");
             if self.microseconds != 0 {
-                let fraction = format!("{:06}", super::safe_abs_u64(self.microseconds));
-                time_interval.push_str(&format!(".{}", fraction.trim_end_matches('0')))
+                time_interval.push('.');
+                write!(
+                    &mut time_interval,
+                    "{:06}",
+                    super::safe_abs_u64(self.microseconds)
+                )
+                .expect("writing to a String cannot fail");
+                while time_interval.ends_with('0') {
+                    time_interval.pop();
+                }
             }
         }
         time_interval
