@@ -39,53 +39,67 @@ fn get_postgres_sign(is_negative: bool, previous_negative: Option<bool>) -> &'st
     }
 }
 
+fn write_verbose_component(
+    output: &mut String,
+    sign: &str,
+    value: impl std::fmt::Display,
+    suffix: &str,
+) {
+    write!(output, " {sign}{value} {suffix}").expect("writing to a String cannot fail");
+}
+
 impl IntervalNorm {
     /// Produces a postgres compliant interval string.
     pub fn into_postgres(self) -> String {
         if self.is_zeroed() {
             return "00:00:00".to_owned();
         }
-        let mut year_interval = String::new();
+
+        let mut output = String::new();
         let mut previous_negative = None;
         if self.years != 0 {
-            year_interval.push_str(&format!(
+            write!(
+                output,
                 "{}{} {} ",
                 get_postgres_sign(self.years < 0, previous_negative),
                 super::safe_abs_u32(self.years),
                 get_year_suffix(self.years)
-            ));
+            )
+            .expect("writing to a String cannot fail");
             previous_negative = Some(self.years < 0);
         }
         if self.months != 0 {
-            year_interval.push_str(&format!(
+            write!(
+                output,
                 "{}{} {} ",
                 get_postgres_sign(self.months < 0, previous_negative),
                 super::safe_abs_u32(self.months),
                 get_mon_suffix(self.months)
-            ));
+            )
+            .expect("writing to a String cannot fail");
             previous_negative = Some(self.months < 0);
         }
         if self.days != 0 {
-            year_interval.push_str(&format!(
+            write!(
+                output,
                 "{}{} {} ",
                 get_postgres_sign(self.days < 0, previous_negative),
                 super::safe_abs_u32(self.days),
                 get_day_suffix(self.days)
-            ));
+            )
+            .expect("writing to a String cannot fail");
             previous_negative = Some(self.days < 0);
         }
-        let time_interval = self.get_postgres_time_interval(previous_negative);
-        year_interval.push_str(&time_interval);
-        year_interval.trim().to_owned()
+        self.write_postgres_time_interval(&mut output, previous_negative);
+        output.truncate(output.trim_end().len());
+        output
     }
 
-    fn get_postgres_time_interval(&self, previous_negative: Option<bool>) -> String {
-        let mut time_interval = String::new();
+    fn write_postgres_time_interval(&self, output: &mut String, previous_negative: Option<bool>) {
         if self.is_time_present() {
-            let time_negative = !self.is_time_interval_pos();
-            let sign = get_postgres_sign(time_negative, previous_negative);
+            let sign = get_postgres_sign(!self.is_time_interval_pos(), previous_negative);
             write!(
-                &mut time_interval,
+                output,
                 "{}{:02}:{:02}:{:02}",
                 sign,
                 super::safe_abs_u64(self.hours),
@@ -93,25 +107,15 @@ impl IntervalNorm {
                 super::safe_abs_u64(self.seconds)
             )
             .expect("writing to a String cannot fail");
-            if self.microseconds != 0 {
-                time_interval.push('.');
-                write!(
-                    &mut time_interval,
-                    "{:06}",
-                    super::safe_abs_u64(self.microseconds)
-                )
-                .expect("writing to a String cannot fail");
-                while time_interval.ends_with('0') {
-                    time_interval.pop();
-                }
-            }
+            super::write_fraction(output, self.microseconds);
         }
-        time_interval
     }
 
     /// Produces a postgres_verbose compliant interval string.
     pub fn into_postgres_verbose(self) -> String {
-        let mut parts = Vec::new();
+        if self.is_zeroed() {
+            return "@ 0".to_owned();
+        }
         let first_negative = if self.years != 0 {
             self.years < 0
         } else if self.months != 0 {
@@ -121,152 +125,85 @@ impl IntervalNorm {
         } else {
             !self.is_time_interval_pos()
         };
+        let mut output = String::from("@");
 
         if self.years != 0 {
-            let abs_years = super::safe_abs_u32(self.years);
+            let value = super::safe_abs_u32(self.years);
             let sign = if (self.years < 0) == first_negative {
                 ""
             } else {
                 "-"
             };
-            parts.push(format!(
-                "{}{} {}",
-                sign,
-                abs_years,
-                get_year_suffix(if sign.is_empty() && abs_years == 1 {
-                    1
-                } else {
-                    2
-                })
-            ));
+            let suffix = get_year_suffix(if sign.is_empty() && value == 1 { 1 } else { 2 });
+            write_verbose_component(&mut output, sign, value, suffix);
         }
-
         if self.months != 0 {
-            let abs_months = super::safe_abs_u32(self.months);
+            let value = super::safe_abs_u32(self.months);
             let sign = if (self.months < 0) == first_negative {
                 ""
             } else {
                 "-"
             };
-            parts.push(format!(
-                "{}{} {}",
-                sign,
-                abs_months,
-                get_mon_suffix(if sign.is_empty() && abs_months == 1 {
-                    1
-                } else {
-                    2
-                })
-            ));
+            let suffix = get_mon_suffix(if sign.is_empty() && value == 1 { 1 } else { 2 });
+            write_verbose_component(&mut output, sign, value, suffix);
         }
-
         if self.days != 0 {
-            let abs_days = super::safe_abs_u32(self.days);
+            let value = super::safe_abs_u32(self.days);
             let sign = if (self.days < 0) == first_negative {
                 ""
             } else {
                 "-"
             };
-            parts.push(format!(
-                "{}{} {}",
-                sign,
-                abs_days,
-                get_day_suffix(if sign.is_empty() && abs_days == 1 {
-                    1
-                } else {
-                    2
-                })
-            ));
+            let suffix = get_day_suffix(if sign.is_empty() && value == 1 { 1 } else { 2 });
+            write_verbose_component(&mut output, sign, value, suffix);
         }
-
         if self.hours != 0 {
-            let abs_hours = super::safe_abs_u64(self.hours);
+            let value = super::safe_abs_u64(self.hours);
             let sign = if (self.hours < 0) == first_negative {
                 ""
             } else {
                 "-"
             };
-            parts.push(format!(
-                "{}{} {}",
-                sign,
-                abs_hours,
-                get_hour_suffix(if sign.is_empty() && abs_hours == 1 {
-                    1
-                } else {
-                    2
-                })
-            ));
+            let suffix = get_hour_suffix(if sign.is_empty() && value == 1 { 1 } else { 2 });
+            write_verbose_component(&mut output, sign, value, suffix);
         }
-
         if self.minutes != 0 {
-            let abs_minutes = super::safe_abs_u64(self.minutes);
+            let value = super::safe_abs_u64(self.minutes);
             let sign = if (self.minutes < 0) == first_negative {
                 ""
             } else {
                 "-"
             };
-            parts.push(format!(
-                "{}{} {}",
-                sign,
-                abs_minutes,
-                get_min_suffix(if sign.is_empty() && abs_minutes == 1 {
-                    1
-                } else {
-                    2
-                })
-            ));
+            let suffix = get_min_suffix(if sign.is_empty() && value == 1 { 1 } else { 2 });
+            write_verbose_component(&mut output, sign, value, suffix);
         }
-
         if self.seconds != 0 || self.microseconds != 0 {
-            let time_negative = !self.is_time_interval_pos();
-            let abs_seconds = super::safe_abs_u64(self.seconds);
-            let abs_micros = super::safe_abs_u64(self.microseconds);
-            let sign = if time_negative == first_negative {
+            let sign = if !self.is_time_interval_pos() == first_negative {
                 ""
             } else {
                 "-"
             };
-            if abs_micros != 0 {
-                let secs_with_micros = abs_seconds as f64 + abs_micros as f64 / 1_000_000.0;
-                parts.push(format!(
-                    "{}{} {}",
-                    sign,
-                    secs_with_micros,
-                    get_sec_suffix(
-                        if sign.is_empty() && abs_seconds == 1 {
-                            1
-                        } else {
-                            2
-                        },
-                        0,
-                    )
-                ));
+            let seconds = super::safe_abs_u64(self.seconds);
+            let micros = super::safe_abs_u64(self.microseconds);
+            let suffix = get_sec_suffix(
+                if sign.is_empty() && seconds == 1 {
+                    1
+                } else {
+                    2
+                },
+                0,
+            );
+            if micros != 0 {
+                let value = seconds as f64 + micros as f64 / 1_000_000.0;
+                write_verbose_component(&mut output, sign, value, suffix);
             } else {
-                parts.push(format!(
-                    "{}{} {}",
-                    sign,
-                    abs_seconds,
-                    get_sec_suffix(
-                        if sign.is_empty() && abs_seconds == 1 {
-                            1
-                        } else {
-                            2
-                        },
-                        0,
-                    )
-                ));
+                write_verbose_component(&mut output, sign, seconds, suffix);
             }
         }
 
-        if parts.is_empty() {
-            return "@ 0".to_owned();
-        }
-
-        let result = format!("@ {}", parts.join(" "));
         if first_negative {
-            format!("{} ago", result)
-        } else {
-            result
+            output.push_str(" ago");
         }
+        output
     }
 }
