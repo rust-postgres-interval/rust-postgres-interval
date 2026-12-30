@@ -163,6 +163,51 @@ fn postgres_input_mixed_signs() {
     assert_postgres_input("-1 days +02:00:00", (0, -1, 2 * HOUR));
 }
 
+#[test]
+fn iso_input_matches_postgres_validation() {
+    with_client(|client| {
+        assert_eq!(server_parse(client, "iso_8601", "1Y").unwrap(), (12, 0, 0));
+        assert_eq!(Interval::from_iso("1Y").map(parts).unwrap(), (12, 0, 0));
+
+        for input in ["T1H", "P1YP2M"] {
+            assert!(
+                server_parse(client, "iso_8601", input).is_err(),
+                "PostgreSQL accepted invalid ISO-8601 input {input:?}"
+            );
+            assert!(
+                Interval::from_iso(input).is_err(),
+                "Rust accepted invalid PostgreSQL ISO-8601 input {input:?}"
+            );
+        }
+    });
+}
+
+#[test]
+fn iso_input_postgres_edge_cases() {
+    with_client(|client| {
+        for (input, expected) in [
+            ("PT", (0, 0, 0)),
+            ("P1YT", (12, 0, 0)),
+            ("P1D1Y", (12, 1, 0)),
+            ("P1M1Y", (13, 0, 0)),
+            ("PT1S1H", (0, 0, 3_601_000_000)),
+            ("PT5S5S", (0, 0, 10_000_000)),
+            ("P1.2Y1M", (15, 0, 0)),
+            ("P1Y1.2M1D", (13, 6, 86_400_000_000)),
+            ("PT.5S", (0, 0, 500_000)),
+        ] {
+            assert_eq!(server_parse(client, "iso_8601", input).unwrap(), expected);
+        }
+
+        for input in ["P1YDT", "P1H", "P1D1H", "P1YT1D", "PT1Y", "P1,5Y", "-P1Y"] {
+            assert!(
+                server_parse(client, "iso_8601", input).is_err(),
+                "PostgreSQL rejected edge-case expectation for {input:?}"
+            );
+        }
+    });
+}
+
 fn assert_sql_input(input: &str, expected: Parts) {
     with_client(|client| {
         // Given SQL-standard interval input with explicit signs

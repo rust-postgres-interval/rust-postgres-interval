@@ -17,20 +17,30 @@ impl Interval {
         let delim = vec!['Y', 'M', 'D', 'H', 'S'];
         let mut number = String::new();
         let mut interval_norm = IntervalNorm::default();
-        if iso_str.rfind('P') == Some(1) {
-            Err(ParseError::from_invalid_interval(
-                "Invalid format must start with P.",
-            ))
-        } else if iso_str.len() < 2 {
+        let has_iso_prefix = iso_str.starts_with('P');
+        let mut saw_p = false;
+        let mut fractional_month = false;
+        if iso_str.len() < 2 {
             Err(ParseError::from_invalid_interval(
                 "Invalid format length is less than 2.",
             ))
         } else {
-            for x in iso_str.chars() {
+            for (index, x) in iso_str.chars().enumerate() {
                 if x == 'P' {
+                    if index != 0 || saw_p {
+                        return Err(ParseError::from_invalid_interval(
+                            "Invalid format must contain only one P.",
+                        ));
+                    }
+                    saw_p = true;
                     continue;
                 }
                 if x == 'T' && date_part {
+                    if !has_iso_prefix {
+                        return Err(ParseError::from_invalid_interval(
+                            "Invalid format must start with P before T.",
+                        ));
+                    }
                     date_part = false;
                     continue;
                 }
@@ -46,6 +56,11 @@ impl Interval {
                         let val = parse_number(&mut number)?;
                         match x {
                             'Y' => {
+                                if !date_part {
+                                    return Err(ParseError::from_invalid_interval(
+                                        "Cannot have Y in time part.",
+                                    ));
+                                }
                                 let (year, month) = scale_date(val, MONTHS_PER_YEAR);
                                 interval_norm.years += year;
                                 interval_norm.months += month;
@@ -55,6 +70,7 @@ impl Interval {
                                     let (month, day) = scale_date(val, DAYS_PER_MONTH);
                                     interval_norm.months += month;
                                     interval_norm.days += day;
+                                    fractional_month = val.fract() != 0.0;
                                 } else {
                                     let (minutes, seconds) = scale_time(val, SECONDS_PER_MIN);
                                     interval_norm.minutes += minutes;
@@ -62,11 +78,27 @@ impl Interval {
                                 }
                             }
                             'D' => {
+                                if !date_part {
+                                    return Err(ParseError::from_invalid_interval(
+                                        "Cannot have D in time part.",
+                                    ));
+                                }
                                 let (days, hours) = scale_date(val, HOURS_PER_DAY);
-                                interval_norm.days += days;
-                                interval_norm.hours += hours as i64;
+                                if fractional_month {
+                                    interval_norm.microseconds +=
+                                        (days as i64 * HOURS_PER_DAY as i64 + hours as i64)
+                                            * 3_600_000_000;
+                                } else {
+                                    interval_norm.days += days;
+                                    interval_norm.hours += hours as i64;
+                                }
                             }
                             'H' => {
+                                if date_part {
+                                    return Err(ParseError::from_invalid_interval(
+                                        "Cannot have H in date part.",
+                                    ));
+                                }
                                 let (hours, minutes) = scale_time(val, MINUTES_PER_HOUR);
                                 interval_norm.hours += hours;
                                 interval_norm.minutes += minutes;
@@ -315,5 +347,42 @@ mod tests {
     #[test]
     fn test_from_iso_decimal_requires_digits() {
         assert!(Interval::from_iso("PT.S").is_err());
+    }
+
+    #[test]
+    fn test_from_iso_postgres_edge_cases() {
+        for (input, expected) in [
+            ("PT", Interval::new(0, 0, 0)),
+            ("P1YT", Interval::new(12, 0, 0)),
+            ("P1D1Y", Interval::new(12, 1, 0)),
+            ("P1M1Y", Interval::new(13, 0, 0)),
+            ("PT1S1H", Interval::new(0, 0, 3_601_000_000)),
+            ("PT5S5S", Interval::new(0, 0, 10_000_000)),
+            ("P1.2Y1M", Interval::new(15, 0, 0)),
+            ("P1Y1.2M1D", Interval::new(13, 6, 86_400_000_000)),
+            ("PT.5S", Interval::new(0, 0, 500_000)),
+        ] {
+            assert_eq!(Interval::from_iso(input).unwrap(), expected, "{input}");
+        }
+    }
+
+    #[test]
+    fn test_from_iso_rejects_hour_without_time_marker() {
+        assert!(Interval::from_iso("P1H").is_err());
+    }
+
+    #[test]
+    fn test_from_iso_rejects_time_after_date_without_marker() {
+        assert!(Interval::from_iso("P1D1H").is_err());
+    }
+
+    #[test]
+    fn test_from_iso_rejects_date_after_time_marker() {
+        assert!(Interval::from_iso("P1YT1D").is_err());
+    }
+
+    #[test]
+    fn test_from_iso_rejects_year_after_time_marker() {
+        assert!(Interval::from_iso("PT1Y").is_err());
     }
 }
